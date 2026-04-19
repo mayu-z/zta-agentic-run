@@ -1,0 +1,1749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZTA Agentic Service Console</title>
+  <meta name="description" content="ZTA-AI single-click test console for all agents, actions, and workflow states.">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0a0e1a',
+            surface: '#111827',
+            surface2: '#1f2937',
+            borderc: '#374151',
+            primary: '#6366f1',
+            success: '#10b981',
+            warning: '#f59e0b',
+            error: '#ef4444',
+            info: '#3b82f6',
+            textc: '#f9fafb',
+            muted: '#6b7280',
+            codebg: '#1e293b',
+          },
+          fontFamily: {
+            inter: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          transitionDuration: {
+            fast: '150ms',
+          },
+          borderRadius: {
+            card: '8px',
+          },
+          boxShadow: {
+            card: '0 8px 24px rgba(0,0,0,0.25)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root {
+      --bg: #0a0e1a;
+      --surface: #111827;
+      --surface2: #1f2937;
+      --border: #374151;
+      --primary: #6366f1;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --error: #ef4444;
+      --info: #3b82f6;
+      --text: #f9fafb;
+      --muted: #6b7280;
+      --code: #1e293b;
+    }
+
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: #3a4558 transparent;
+    }
+
+    *::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    *::-webkit-scrollbar-thumb {
+      background: #3a4558;
+      border-radius: 999px;
+    }
+
+    *::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .step-type-db_query { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+    .step-type-db_write { background: rgba(249, 115, 22, 0.2); color: #fb923c; }
+    .step-type-llm_format { background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+    .step-type-compute { background: rgba(20, 184, 166, 0.2); color: #2dd4bf; }
+    .step-type-integration { background: rgba(236, 72, 153, 0.2); color: #f472b6; }
+    .step-type-notify { background: rgba(234, 179, 8, 0.2); color: #facc15; }
+    .step-type-condition { background: rgba(107, 114, 128, 0.2); color: #9ca3af; }
+    .step-type-llm_decide { background: rgba(168, 85, 247, 0.2); color: #c084fc; }
+  </style>
+</head>
+
+<body class="bg-bg text-textc font-inter overflow-hidden" x-data="ztaConsole()" x-init="init()">
+  <header class="fixed top-0 left-0 right-0 h-12 bg-surface border-b border-borderc z-40">
+    <div class="h-full px-4 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 min-w-[180px]">
+        <div class="w-6 h-6 rounded-card bg-primary/20 border border-primary/60 flex items-center justify-center text-primary text-xs font-mono">⬡</div>
+        <div class="font-mono text-sm text-primary font-semibold tracking-wide">ZTA-AI</div>
+      </div>
+
+      <div class="flex items-center gap-1 bg-surface2 border border-borderc rounded-card p-0.5">
+        <template x-for="tab in ['staff','admin','system','student']" :key="tab">
+          <button
+            class="px-3 py-1 text-xs rounded-card transition-all duration-fast ease-in-out border"
+            :class="persona === tab ? 'bg-primary border-primary text-white' : 'bg-transparent border-transparent text-muted hover:text-textc hover:border-borderc'"
+            @click="persona = tab"
+            x-text="tab">
+          </button>
+        </template>
+      </div>
+
+      <div class="flex items-center gap-3 min-w-[260px] justify-end">
+        <div class="flex items-center gap-2 text-xs">
+          <span class="w-2 h-2 rounded-full" :class="isConnected ? 'bg-success animate-pulse' : 'bg-error'"></span>
+          <span :class="isConnected ? 'text-success' : 'text-error'" x-text="isConnected ? 'Connected' : 'Offline'"></span>
+        </div>
+        <button
+          class="text-xs text-muted hover:text-textc font-mono max-w-[160px] truncate"
+          :title="tenantId + ' (click to edit)'"
+          @click="editTenantId()"
+          x-text="truncateTenant(tenantId)">
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="pt-12 h-screen flex">
+    <aside class="w-[280px] shrink-0 border-r border-borderc bg-surface flex flex-col">
+      <div class="p-3 border-b border-borderc">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-semibold">Test Suite</h2>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-surface2 border border-borderc" x-text="filteredTotalCount()"></span>
+        </div>
+        <input
+          type="text"
+          x-model="search"
+          placeholder="Search agents, actions, checks"
+          class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-xs outline-none focus:border-primary transition-all duration-fast">
+      </div>
+
+      <div class="flex-1 overflow-y-auto px-2 pb-3">
+        <div class="sticky top-0 bg-surface px-1 pt-2 pb-1 z-10 text-[10px] tracking-[0.14em] text-muted font-semibold">SYSTEM</div>
+        <template x-for="item in filteredSystemChecks()" :key="item.id">
+          <div class="mb-2">
+            <div
+              class="rounded-card border bg-surface2/30 transition-all duration-fast p-2"
+              :class="selectedItem && selectedItem.id === item.id ? 'border-primary border-l-4 bg-surface2' : 'border-borderc hover:border-primary/50'">
+              <div class="flex items-start gap-2">
+                <span class="w-2 h-2 mt-1 rounded-full bg-info"></span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold truncate" x-text="item.label"></div>
+                  <div class="text-[11px] text-muted leading-snug mt-0.5" x-text="item.description"></div>
+                </div>
+                <button class="text-[11px] rounded-card px-2 py-1 bg-primary/20 text-primary border border-primary/40 hover:bg-primary hover:text-white transition-all" @click="selectItem(item); runItem(item)">▶</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <div class="sticky top-0 bg-surface px-1 pt-2 pb-1 z-10 text-[10px] tracking-[0.14em] text-muted font-semibold">AGENTS (11)</div>
+        <template x-for="item in filteredAgents()" :key="item.id">
+          <div class="mb-2" :title="!isAllowedPersona(item) ? 'Current persona is not in allowed_personas' : ''">
+            <div
+              class="rounded-card border transition-all duration-fast p-2"
+              :class="[
+                selectedItem && selectedItem.id === item.id ? 'border-primary border-l-4 bg-surface2' : 'border-borderc bg-surface2/30 hover:border-primary/50',
+                !isAllowedPersona(item) ? 'opacity-60' : ''
+              ]">
+              <div class="flex items-start gap-2">
+                <span class="w-2 h-2 mt-1 rounded-full" :class="dotClass(item)"></span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold truncate flex items-center gap-1">
+                    <span x-text="item.id"></span>
+                    <span x-show="!isAllowedPersona(item)" class="text-warning">⚠</span>
+                  </div>
+                  <div class="text-[11px] text-muted leading-snug mt-0.5" x-text="item.description"></div>
+                  <div class="flex flex-wrap gap-1 mt-1">
+                    <template x-for="p in item.allowedPersonas" :key="item.id + p">
+                      <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-surface border border-borderc text-muted" x-text="p"></span>
+                    </template>
+                  </div>
+                </div>
+                <button class="text-[11px] rounded-card px-2 py-1 bg-primary/20 text-primary border border-primary/40 hover:bg-primary hover:text-white transition-all" @click="selectItem(item); runItem(item)">▶</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <div class="sticky top-0 bg-surface px-1 pt-2 pb-1 z-10 text-[10px] tracking-[0.14em] text-muted font-semibold">ACTIONS (12)</div>
+        <template x-for="item in filteredActions()" :key="item.id">
+          <div class="mb-2" :title="!isAllowedPersona(item) ? 'Current persona is not in allowed_personas' : ''">
+            <div
+              class="rounded-card border transition-all duration-fast p-2"
+              :class="[
+                selectedItem && selectedItem.id === item.id ? 'border-primary border-l-4 bg-surface2' : 'border-borderc bg-surface2/30 hover:border-primary/50',
+                !isAllowedPersona(item) ? 'opacity-60' : ''
+              ]">
+              <div class="flex items-start gap-2">
+                <span class="w-2 h-2 mt-1 rounded-full bg-success"></span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold truncate flex items-center gap-1">
+                    <span x-text="item.id"></span>
+                    <span x-show="!isAllowedPersona(item)" class="text-warning">⚠</span>
+                  </div>
+                  <div class="text-[11px] text-muted leading-snug mt-0.5" x-text="item.description"></div>
+                  <div class="flex flex-wrap gap-1 mt-1">
+                    <template x-for="p in item.allowedPersonas" :key="item.id + p">
+                      <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-surface border border-borderc text-muted" x-text="p"></span>
+                    </template>
+                  </div>
+                </div>
+                <button class="text-[11px] rounded-card px-2 py-1 bg-primary/20 text-primary border border-primary/40 hover:bg-primary hover:text-white transition-all" @click="selectItem(item); runItem(item)">▶</button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <div class="sticky top-0 bg-surface px-1 pt-2 pb-1 z-10 text-[10px] tracking-[0.14em] text-muted font-semibold">REGISTRY</div>
+        <button
+          class="w-full mb-2 rounded-card border p-2 text-left transition-all duration-fast"
+          :class="selectedItem && selectedItem.id === registryItem.id ? 'border-primary border-l-4 bg-surface2' : 'border-borderc bg-surface2/30 hover:border-primary/50'"
+          @click="selectItem(registryItem)">
+          <div class="text-xs font-semibold">Registry Editor</div>
+          <div class="text-[11px] text-muted">Edit and publish template_config from registry</div>
+        </button>
+      </div>
+    </aside>
+
+    <main class="flex-1 bg-bg relative overflow-hidden">
+      <div class="h-full overflow-y-auto px-4 py-4 pb-16">
+        <section x-show="activePanel === 'welcome'" class="max-w-5xl mx-auto">
+          <div class="bg-surface border border-borderc rounded-card shadow-card p-6">
+            <h1 class="text-xl font-semibold mb-2">⬡ ZTA-AI Test Console</h1>
+            <p class="text-sm text-muted mb-4">
+              System is
+              <span :class="isConnected ? 'text-success' : 'text-error'" x-text="isConnected ? 'CONNECTED' : 'OFFLINE'"></span>
+              <span class="ml-2">●</span>
+            </p>
+            <p class="text-sm text-muted mb-4">11 agents · 12 actions · 4 system checks</p>
+            <p class="text-sm text-muted mb-1">Select any item from the sidebar to test it.</p>
+            <p class="text-sm text-muted mb-5">All triggers are manual.</p>
+
+            <div class="text-sm font-semibold mb-2">Quick Start</div>
+            <div class="flex flex-wrap gap-2 mb-6">
+              <button class="px-3 py-2 rounded-card bg-primary/20 border border-primary/40 text-primary hover:bg-primary hover:text-white transition-all" @click="quickRunSystem('health')">▶ Health Check</button>
+              <button class="px-3 py-2 rounded-card bg-primary/20 border border-primary/40 text-primary hover:bg-primary hover:text-white transition-all" @click="quickRunSystem('list_agents')">▶ List Agents</button>
+              <button class="px-3 py-2 rounded-card bg-primary/20 border border-primary/40 text-primary hover:bg-primary hover:text-white transition-all" @click="quickRunAgent('leave_balance_v1')">▶ Leave Balance</button>
+              <button class="px-3 py-2 rounded-card bg-info/20 border border-info/40 text-info hover:bg-info hover:text-white transition-all" @click="quickRunActionDry('dsar_request_v1')">▶ DSAR Request (dry)</button>
+            </div>
+
+            <div class="text-sm font-semibold mb-2">Recent Runs</div>
+            <div class="space-y-2">
+              <template x-if="runHistory.length === 0">
+                <div class="text-xs text-muted">No runs yet.</div>
+              </template>
+              <template x-for="entry in runHistory.slice(0, 5)" :key="entry.timestamp">
+                <button
+                  class="w-full text-left px-3 py-2 rounded-card border border-borderc bg-surface2 hover:border-primary/60 transition-all"
+                  @click="loadHistoryEntry(entry)">
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="text-xs font-semibold" x-text="entry.name"></div>
+                    <span class="text-[10px] px-2 py-0.5 rounded-full" :class="getStateBadgeClass(entry.state)">
+                      <span x-text="entry.state"></span>
+                    </span>
+                  </div>
+                </button>
+              </template>
+            </div>
+          </div>
+        </section>
+
+        <section x-show="activePanel === 'runner'" class="max-w-5xl mx-auto">
+          <div class="bg-surface border border-borderc rounded-card shadow-card p-4">
+            <template x-if="selectedItem">
+              <div>
+                <div class="flex items-start justify-between gap-3">
+                  <div>
+                    <div class="text-lg font-semibold" x-text="selectedItem.label"></div>
+                    <div class="text-sm text-muted" x-text="selectedItem.description"></div>
+                    <div class="text-xs text-muted mt-1">
+                      Template v1.0 · <span x-text="selectedItem.category"></span> ·
+                      <span x-text="selectedItem.allowedPersonas.join(', ')"></span>
+                    </div>
+                  </div>
+                  <div class="text-[11px] px-2 py-1 rounded-full" :class="selectedItem.status === 'beta' ? 'bg-warning/20 text-warning' : 'bg-success/20 text-success'" x-text="selectedItem.status || 'active'"></div>
+                </div>
+
+                <div class="border-t border-borderc mt-4 pt-4">
+                  <div class="text-sm font-semibold mb-3">TRIGGER</div>
+
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+                    <div>
+                      <label class="text-xs text-muted block mb-1">Persona</label>
+                      <select x-model="persona" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm outline-none focus:border-primary">
+                        <option value="staff">staff</option>
+                        <option value="admin">admin</option>
+                        <option value="system">system</option>
+                        <option value="student">student</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="text-xs text-muted block mb-1">Query</label>
+                    <textarea
+                      rows="2"
+                      class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm outline-none focus:border-primary"
+                      x-model="selectedItem.currentQuery"
+                      @keydown.enter.exact.prevent="runItem(selectedItem, false)"></textarea>
+                    <div class="text-[11px] text-muted mt-1">Pre-filled from intent keyword; editable before run</div>
+                  </div>
+
+                  <div class="flex flex-wrap gap-2 mt-3">
+                    <button
+                      class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold hover:bg-indigo-500 transition-all"
+                      :disabled="isRunning"
+                      @click="runItem(selectedItem, false)">
+                      ▶ Run
+                    </button>
+                    <button
+                      class="px-3 py-2 rounded-card bg-info/20 border border-info/40 text-info text-sm font-semibold hover:bg-info hover:text-white transition-all"
+                      :disabled="isRunning || selectedItem.type !== 'action'"
+                      @click="runItem(selectedItem, true)">
+                      👁 Dry Run
+                    </button>
+                  </div>
+                </div>
+
+                <div class="border-t border-borderc mt-4 pt-4">
+                  <div class="text-sm font-semibold mb-3">OUTPUT</div>
+
+                  <template x-if="!currentResult">
+                    <div class="border border-dashed border-borderc rounded-card p-4 text-sm text-muted">Run this agent to see output</div>
+                  </template>
+
+                  <template x-if="currentResult && currentResult.state === 'loading'">
+                    <div class="border border-primary/30 bg-primary/10 rounded-card p-4">
+                      <div class="flex items-center gap-2 text-primary mb-2">
+                        <span class="w-3 h-3 rounded-full border-2 border-primary border-t-transparent animate-spin"></span>
+                        <span class="font-semibold" x-text="'Executing ' + selectedItem.id + '...' "></span>
+                      </div>
+                      <div class="text-xs text-muted">Persona: <span x-text="persona"></span></div>
+                      <div class="text-xs text-muted">Query: <span x-text="selectedItem.currentQuery || selectedItem.defaultQuery"></span></div>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && currentResult.preview_only">
+                    <div class="border border-info/40 bg-info/10 rounded-card p-4 space-y-3">
+                      <div class="flex items-center justify-between">
+                        <div class="text-sm font-semibold text-info">👁 DRY RUN PREVIEW</div>
+                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-info/20 text-info">preview_only</span>
+                      </div>
+                      <div class="text-sm" x-text="selectedItem.id"></div>
+                      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-sm">
+                        <div>Affected records: <span class="font-semibold" x-text="currentResult.affected_records ?? '—'"></span></div>
+                        <div>Reversible: <span class="font-semibold" x-text="currentResult.reversible ? 'Yes' : 'No'"></span></div>
+                        <div>Impact level: <span class="font-semibold" x-text="currentResult.estimated_impact || '—'"></span></div>
+                      </div>
+                      <div>
+                        <div class="text-sm font-semibold mb-1">Warnings</div>
+                        <template x-if="!currentResult.warnings || !currentResult.warnings.length">
+                          <div class="text-xs text-muted">No warnings</div>
+                        </template>
+                        <template x-for="w in currentResult.warnings || []" :key="w">
+                          <div class="text-xs text-warning">⚠ <span x-text="w"></span></div>
+                        </template>
+                      </div>
+                      <div class="text-sm text-muted">No changes were made.</div>
+                      <div class="flex gap-2">
+                        <button class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold hover:bg-indigo-500" @click="runItem(selectedItem, false)">▶ Execute for Real</button>
+                        <button class="px-3 py-2 rounded-card bg-surface2 border border-borderc text-sm text-muted hover:text-textc" @click="currentResult = null">✗ Cancel</button>
+                      </div>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && currentResult.state === 'waiting_confirmation'">
+                    <div class="border border-warning/40 bg-warning/10 rounded-card p-4 space-y-3">
+                      <div class="text-sm font-semibold text-warning">⚠ CONFIRMATION REQUIRED</div>
+                      <div class="text-sm" x-text="selectedItem.id + ' is requesting a risky action.'"></div>
+                      <div class="text-sm text-muted">What will happen:</div>
+                      <div class="text-sm bg-surface2 border border-borderc rounded-card p-3" x-text="currentResult.output_summary || 'Risky action pending confirmation.'"></div>
+
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                        <div>Execution ID: <span class="font-mono" x-text="short(currentResult.execution_id)"></span></div>
+                        <div>Token: <span class="text-success">auto-captured ●</span></div>
+                      </div>
+
+                      <div class="flex gap-2">
+                        <button
+                          class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold hover:bg-indigo-500 disabled:opacity-50"
+                          :disabled="!capturedToken || confirmCountdown === null"
+                          @click="confirmExecution()">
+                          ✓ Confirm and Proceed
+                        </button>
+                        <button
+                          class="px-3 py-2 rounded-card bg-surface2 border border-borderc text-sm text-muted hover:text-textc disabled:opacity-50"
+                          :disabled="!capturedToken || confirmCountdown === null"
+                          @click="cancelExecution()">
+                          ✗ Cancel and Abort
+                        </button>
+                      </div>
+
+                      <div class="text-xs text-muted" x-show="confirmCountdown !== null">Token expires in: <span class="font-mono" x-text="formatCountdown(confirmCountdown)"></span></div>
+                      <div class="text-xs text-error" x-show="confirmCountdown === null">Token expired. Run again.</div>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && currentResult.state === 'waiting_approval'">
+                    <div class="border border-warning/40 bg-warning/10 rounded-card p-4 space-y-3">
+                      <div class="text-sm font-semibold text-warning">⏳ AWAITING APPROVAL</div>
+                      <div class="text-sm" x-text="(selectedItem?.id || 'This flow') + ' requires manager approval.'"></div>
+                      <div class="text-sm text-muted">Request: <span x-text="selectedItem.currentQuery || selectedItem.defaultQuery"></span></div>
+                      <div class="text-sm text-muted">SLA: 4 hours</div>
+                      <div class="text-xs">Execution ID: <span class="font-mono" x-text="short(capturedExecutionId || currentResult.execution_id)"></span></div>
+
+                      <div class="text-xs bg-surface2 border border-borderc rounded-card px-2 py-1 inline-block">Approver: admin (simulated)</div>
+
+                      <div class="flex gap-2">
+                        <button class="px-3 py-2 rounded-card bg-success/20 border border-success/40 text-success text-sm font-semibold hover:bg-success hover:text-black" @click="approveExecution()">✓ Approve</button>
+                        <button class="px-3 py-2 rounded-card bg-error/20 border border-error/40 text-error text-sm font-semibold hover:bg-error hover:text-white" @click="rejectExecution()">✗ Reject</button>
+                      </div>
+
+                      <div class="text-xs text-muted" x-show="pollInterval">Polling status... ⟳</div>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && currentResult.state === 'completed' && !currentResult.preview_only">
+                    <div class="border border-success/40 bg-success/10 rounded-card p-4 space-y-3">
+                      <div class="flex items-center justify-between">
+                        <div class="text-sm font-semibold text-success">✓ COMPLETED</div>
+                        <div class="text-xs text-muted" x-text="(currentResult.duration_ms ?? '—') + 'ms'"></div>
+                      </div>
+
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                        <div>Agent/Action: <span class="font-semibold" x-text="selectedItem.id"></span></div>
+                        <div>Persona: <span x-text="persona"></span></div>
+                        <div>
+                          Exec ID: <span class="font-mono" x-text="short(currentResult.execution_id)"></span>
+                          <button class="ml-1 text-primary" @click="copyText(currentResult.execution_id)">copy</button>
+                        </div>
+                        <div>
+                          Trace: <span class="font-mono" x-text="short(currentResult.trace_id)"></span>
+                          <button class="ml-1 text-primary" @click="copyText(currentResult.trace_id)">copy</button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Summary</div>
+                        <div class="text-sm" x-text="currentResult.output_summary || 'Completed' "></div>
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Data</div>
+                        <pre class="bg-codebg border border-borderc rounded-card p-3 text-xs font-mono overflow-auto" x-text="pretty(currentResult.data || currentResult.result_payload || {})"></pre>
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Steps</div>
+                        <template x-if="!currentResult.steps || !currentResult.steps.length">
+                          <div class="text-xs text-muted">No step details returned in this response.</div>
+                        </template>
+                        <template x-for="s in currentResult.steps || []" :key="(s.step_index ?? 0) + '-' + (s.step_name || '')">
+                          <div class="text-xs flex items-center justify-between border border-borderc rounded-card px-2 py-1 mb-1">
+                            <div>
+                              <span :class="s.state === 'completed' ? 'text-success' : (s.state === 'failed' ? 'text-error' : 'text-muted')">✓</span>
+                              <span x-text="s.step_name"></span>
+                              <span class="ml-1 text-muted" x-text="s.type || ''"></span>
+                            </div>
+                            <div class="text-muted" x-text="(s.duration_ms ?? '—') + 'ms'"></div>
+                          </div>
+                        </template>
+                      </div>
+
+                      <button class="px-3 py-2 rounded-card bg-primary/20 border border-primary/40 text-primary text-sm font-semibold hover:bg-primary hover:text-white" @click="runItem(selectedItem, false)">↺ Run Again</button>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && (currentResult.state === 'failed' || currentResult.state === 'error')">
+                    <div class="border border-error/40 bg-error/10 rounded-card p-4 space-y-3">
+                      <div class="text-sm font-semibold text-error">✗ FAILED</div>
+                      <div class="text-sm">Reason: <span x-text="failureReason()"></span></div>
+
+                      <div class="text-xs">
+                        <div class="font-semibold mb-1">Debug info</div>
+                        <div class="text-muted">Resolution method: <span x-text="currentResult.data?.resolution_method || currentResult.resolution_method || 'unknown'"></span></div>
+                        <div class="text-muted">Candidates found: <span x-text="(currentResult.data?.candidates || currentResult.candidates || []).length"></span></div>
+                        <div class="text-muted">Tenant config: <span x-text="currentResult.data?.error || 'n/a'"></span></div>
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Raw response</div>
+                        <pre class="bg-codebg border border-borderc rounded-card p-3 text-xs font-mono overflow-auto" x-text="pretty(currentResult)"></pre>
+                      </div>
+
+                      <div class="flex gap-2">
+                        <button class="px-3 py-2 rounded-card bg-primary/20 border border-primary/40 text-primary text-sm font-semibold hover:bg-primary hover:text-white" @click="runItem(selectedItem, false)">↺ Retry</button>
+                        <button class="px-3 py-2 rounded-card bg-surface2 border border-borderc text-sm text-muted hover:text-textc" @click="openRegistryFromFailure()">🔍 Check Registry</button>
+                      </div>
+                    </div>
+                  </template>
+
+                  <template x-if="currentResult && !knownState(currentResult)">
+                    <div class="border border-borderc bg-surface2 rounded-card p-4 space-y-2">
+                      <div class="text-sm font-semibold">Unknown response state</div>
+                      <pre class="bg-codebg border border-borderc rounded-card p-3 text-xs font-mono overflow-auto" x-text="pretty(currentResult)"></pre>
+                    </div>
+                  </template>
+                </div>
+              </div>
+            </template>
+          </div>
+        </section>
+
+        <section x-show="activePanel === 'system'" class="max-w-5xl mx-auto">
+          <div class="bg-surface border border-borderc rounded-card shadow-card p-4">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-lg font-semibold">System Checks</h2>
+              <button class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold hover:bg-indigo-500" :disabled="isRunning" @click="runAllSystemChecks()">▶ Run All</button>
+            </div>
+
+            <div class="space-y-3">
+              <template x-for="(check, idx) in systemChecks" :key="check.id">
+                <div class="border border-borderc rounded-card p-3 bg-surface2/30">
+                  <div class="flex items-center justify-between">
+                    <div class="text-sm font-semibold" x-text="(idx + 1) + '. ' + check.label"></div>
+                    <button class="px-2.5 py-1 rounded-card text-xs bg-primary/20 border border-primary/40 text-primary hover:bg-primary hover:text-white" :disabled="isRunning" @click="runSystemCheck(check)">▶ Run</button>
+                  </div>
+                  <div class="text-xs text-muted mt-1" x-text="check.endpoint"></div>
+                  <div class="text-xs text-muted mt-1" x-text="check.description"></div>
+
+                  <template x-if="systemResults[check.id]">
+                    <div class="mt-2 text-xs">
+                      <div class="px-2 py-1 rounded-card inline-block mb-2" :class="systemResults[check.id].ok ? 'bg-success/20 text-success' : 'bg-error/20 text-error'" x-text="systemResults[check.id].ok ? 'PASS' : 'FAIL'"></div>
+                      <template x-if="check.id === 'health'">
+                        <div class="space-y-1">
+                          <div>● db: <span x-text="systemResults[check.id].raw.db || 'unknown'"></span></div>
+                          <div>● redis: <span x-text="systemResults[check.id].raw.redis || 'unknown'"></span></div>
+                          <div>● status: <span x-text="systemResults[check.id].raw.status || 'unknown'"></span></div>
+                        </div>
+                      </template>
+
+                      <template x-if="check.id === 'list_agents'">
+                        <div class="space-y-1">
+                          <div>Expected: 11 agents</div>
+                          <div>Found: <span x-text="systemResults[check.id].count"></span> <span x-text="systemResults[check.id].count === 11 ? '✓' : '✗'"></span></div>
+                        </div>
+                      </template>
+
+                      <template x-if="check.id === 'tenant_config'">
+                        <div class="max-h-40 overflow-auto space-y-1">
+                          <template x-for="row in systemResults[check.id].rows" :key="row.agent_id">
+                            <div class="flex items-center justify-between border border-borderc rounded-card px-2 py-1">
+                              <span x-text="row.agent_id"></span>
+                              <span :class="row.ok ? 'text-success' : 'text-error'" x-text="row.ok ? 'enabled · published ✓' : 'invalid ✗'"></span>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+
+                      <template x-if="check.id === 'exec_stats'">
+                        <div class="space-y-1">
+                          <div>Total: <span x-text="systemResults[check.id].raw.total_executions ?? 0"></span></div>
+                          <div>Failure rate: <span x-text="(systemResults[check.id].raw.failure_rate ?? 0) + '%' "></span></div>
+                          <div>Avg: <span x-text="(systemResults[check.id].raw.avg_duration_ms ?? 0) + 'ms'"></span></div>
+                        </div>
+                      </template>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </div>
+        </section>
+
+        <section x-show="activePanel === 'registry'" class="h-full">
+          <div class="h-full bg-surface border border-borderc rounded-card shadow-card overflow-hidden flex">
+            <div class="w-[300px] border-r border-borderc bg-surface2/20 overflow-y-auto p-3">
+              <div class="text-sm font-semibold mb-2">Registry Items</div>
+              <div class="space-y-1">
+                <template x-for="item in registryList()" :key="item.id + item.type">
+                  <button
+                    class="w-full text-left border rounded-card px-2 py-2 transition-all"
+                    :class="selectedRegistry && selectedRegistry.id === item.id ? 'border-primary bg-surface2' : 'border-borderc hover:border-primary/50'"
+                    @click="selectRegistryTarget(item)">
+                    <div class="text-xs font-semibold" x-text="item.id"></div>
+                    <div class="text-[11px] text-muted" x-text="item.description"></div>
+                    <div class="text-[10px] text-muted mt-1" x-text="item.type"></div>
+                  </button>
+                </template>
+              </div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-4">
+              <template x-if="!selectedRegistry">
+                <div class="h-full flex items-center justify-center text-sm text-muted">Select an agent/action on the left.</div>
+              </template>
+
+              <template x-if="selectedRegistry">
+                <div class="space-y-4">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <div class="text-lg font-semibold" x-text="selectedRegistry.id"></div>
+                      <div class="text-xs text-muted">v1.0 <span class="ml-1">[published]</span></div>
+                    </div>
+                    <div class="text-xs px-2 py-1 rounded-full bg-surface2 border border-borderc" x-text="selectedRegistry.type"></div>
+                  </div>
+
+                  <template x-if="selectedRegistry.type === 'action' && !editingTemplate">
+                    <div class="border border-warning/40 bg-warning/10 rounded-card p-3 text-sm text-warning">
+                      Action template edit endpoint is not available in the current backend contract. Agent templates are fully editable.
+                    </div>
+                  </template>
+
+                  <template x-if="editingTemplate">
+                    <div class="space-y-4">
+                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <label class="text-xs text-muted">Name</label>
+                          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="editingTemplate.agent_name" @input="templateDirty = true">
+                        </div>
+                        <div>
+                          <label class="text-xs text-muted">Description</label>
+                          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="editingTemplate.description" @input="templateDirty = true">
+                        </div>
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Personas</div>
+                        <div class="flex flex-wrap gap-1 mb-2">
+                          <template x-for="(p, idx) in editingTemplate.allowed_personas || []" :key="p + idx">
+                            <span class="text-[11px] px-2 py-1 rounded-full bg-surface2 border border-borderc">
+                              <span x-text="p"></span>
+                              <button class="ml-1 text-error" @click="removeTag('allowed_personas', idx)">×</button>
+                            </span>
+                          </template>
+                        </div>
+                        <input class="w-full bg-bg border border-borderc rounded-card px-2 py-1 text-xs" placeholder="+ add persona (Enter)" @keydown.enter.prevent="addTag('allowed_personas', $event.target.value); $event.target.value = ''">
+                      </div>
+
+                      <div>
+                        <div class="text-xs text-muted mb-1">Keywords</div>
+                        <div class="flex flex-wrap gap-1 mb-2">
+                          <template x-for="(k, idx) in editingTemplate.intent_keywords || []" :key="k + idx">
+                            <span class="text-[11px] px-2 py-1 rounded-full bg-surface2 border border-borderc">
+                              <span x-text="k"></span>
+                              <button class="ml-1 text-error" @click="removeTag('intent_keywords', idx)">×</button>
+                            </span>
+                          </template>
+                        </div>
+                        <input class="w-full bg-bg border border-borderc rounded-card px-2 py-1 text-xs" placeholder="+ add keyword (Enter)" @keydown.enter.prevent="addTag('intent_keywords', $event.target.value); $event.target.value = ''">
+                      </div>
+
+                      <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                        <label class="flex items-center gap-2"><input type="checkbox" x-model="editingTemplate.requires_approval" @change="templateDirty = true"> requires_approval</label>
+                        <label class="flex items-center gap-2"><input type="checkbox" x-model="editingTemplate.requires_confirmation" @change="templateDirty = true"> requires_confirm</label>
+                        <label class="flex items-center gap-2"><input type="checkbox" x-model="editingTemplate.is_risky" @change="templateDirty = true"> is_risky</label>
+                        <label class="flex items-center gap-2"><input type="checkbox" x-model="editingTemplate.dry_run_supported" @change="templateDirty = true"> dry_run_supported</label>
+                      </div>
+
+                      <div class="border border-borderc rounded-card p-3 bg-surface2/20">
+                        <div class="flex items-center justify-between mb-2">
+                          <div class="text-sm font-semibold">STEPS</div>
+                          <button class="text-xs px-2 py-1 rounded-card bg-primary/20 border border-primary/40 text-primary" @click="openStepModal(null)">+ Add Step</button>
+                        </div>
+
+                        <template x-if="!editingTemplate.steps || editingTemplate.steps.length === 0">
+                          <div class="text-xs text-muted">No steps defined.</div>
+                        </template>
+
+                        <template x-for="(step, idx) in editingTemplate.steps || []" :key="(step.step_id || 'step') + idx">
+                          <div class="mb-2 border border-borderc rounded-card px-2 py-2 bg-surface flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                              <button class="text-muted" @click="moveStep(idx, -1)">↕</button>
+                              <span class="text-xs font-semibold" x-text="(idx + 1) + '. ' + (step.step_id || 'unnamed')"></span>
+                              <span class="text-[10px] px-2 py-0.5 rounded-full" :class="stepTypeClass(step.type)" x-text="step.type"></span>
+                            </div>
+                            <div class="flex items-center gap-1">
+                              <button class="text-xs px-2 py-1 rounded-card bg-surface2 border border-borderc" @click="openStepModal(idx)">✎</button>
+                              <button class="text-xs px-2 py-1 rounded-card bg-error/20 border border-error/30 text-error" @click="deleteStep(idx)">×</button>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+
+                      <div class="border border-borderc rounded-card p-3 bg-surface2/20">
+                        <div class="flex items-center justify-between mb-2">
+                          <div class="text-sm font-semibold">JSON PREVIEW</div>
+                          <div class="flex gap-2">
+                            <button class="text-xs px-2 py-1 rounded-card bg-surface2 border border-borderc" @click="copyText(JSON.stringify(editingTemplate, null, 2))">Copy</button>
+                            <button class="text-xs px-2 py-1 rounded-card bg-surface2 border border-borderc" @click="validateTemplate()">Validate</button>
+                          </div>
+                        </div>
+                        <pre class="bg-codebg border border-borderc rounded-card p-3 text-xs font-mono overflow-auto max-h-[260px]" x-text="pretty(editingTemplate)"></pre>
+
+                        <template x-if="validationResult">
+                          <div class="mt-2 text-xs space-y-1">
+                            <div :class="validationResult.valid ? 'text-success' : 'text-error'" x-text="validationResult.valid ? '✓ Template valid' : '✗ Validation errors found'"></div>
+                            <template x-for="e in validationResult.errors || []" :key="e"><div class="text-error">✗ <span x-text="e"></span></div></template>
+                            <template x-for="w in validationResult.warnings || []" :key="w"><div class="text-warning">⚠ <span x-text="w"></span></div></template>
+                          </div>
+                        </template>
+                      </div>
+
+                      <div class="flex flex-wrap gap-2">
+                        <button class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold hover:bg-indigo-500 disabled:opacity-50" :disabled="selectedRegistry.type !== 'agent'" @click="saveDraft()">Save Draft</button>
+                        <button class="px-3 py-2 rounded-card bg-surface2 border border-borderc text-sm" @click="validateTemplate()">Validate</button>
+                        <button class="px-3 py-2 rounded-card bg-success/20 border border-success/40 text-success text-sm font-semibold hover:bg-success hover:text-black disabled:opacity-50" :disabled="selectedRegistry.type !== 'agent'" @click="publishTemplate()">Publish</button>
+                        <span x-show="templateDirty" class="text-xs text-warning self-center">Unsaved changes</span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="absolute left-0 right-0 bottom-0 h-10 border-t border-borderc bg-surface flex items-center px-2 gap-1 overflow-x-auto">
+        <template x-if="runHistory.length === 0">
+          <div class="text-xs text-muted">Run history will appear here</div>
+        </template>
+        <template x-for="entry in runHistory" :key="entry.timestamp">
+          <button
+            class="shrink-0 text-[11px] px-2.5 py-1 rounded-full border transition-all"
+            :class="historyPillClass(entry.state, entry.result?.preview_only)"
+            @click="loadHistoryEntry(entry)">
+            <span x-text="historyIcon(entry.state, entry.result?.preview_only)"></span>
+            <span class="ml-1" x-text="entry.name"></span>
+            <span class="ml-1 opacity-80" x-text="entry.persona"></span>
+            <span class="ml-1 opacity-80" x-text="entry.duration ? (entry.duration + 'ms') : '—'"></span>
+          </button>
+        </template>
+      </div>
+    </main>
+  </div>
+
+  <div
+    x-show="stepModalOpen"
+    x-transition
+    class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+    @click.self="closeStepModal()">
+    <div class="w-full max-w-2xl bg-surface border border-borderc rounded-card shadow-card p-4">
+      <div class="flex items-center justify-between mb-3">
+        <div class="text-sm font-semibold" x-text="stepModalIndex === null ? 'Add Step' : 'Edit Step: ' + (stepForm.step_id || '')"></div>
+        <button class="text-muted hover:text-textc" @click="closeStepModal()">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <div>
+          <label class="text-xs text-muted">Step Type</label>
+          <select class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.type">
+            <option value="db_query">db_query</option>
+            <option value="db_write">db_write</option>
+            <option value="llm_format">llm_format</option>
+            <option value="compute">compute</option>
+            <option value="integration">integration</option>
+            <option value="notify">notify</option>
+            <option value="condition">condition</option>
+            <option value="llm_decide">llm_decide</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-muted">Step ID</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.step_id">
+        </div>
+      </div>
+
+      <div class="mb-3">
+        <label class="text-xs text-muted">Output Key</label>
+        <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.output_key">
+      </div>
+
+      <div x-show="stepForm.type === 'db_query'" class="space-y-2 mb-3">
+        <label class="text-xs text-muted">Query Template</label>
+        <textarea rows="4" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm font-mono" x-model="stepForm.query_template"></textarea>
+        <label class="text-xs flex items-center gap-2"><input type="checkbox" x-model="stepForm.sensitive_output"> Sensitive Output</label>
+      </div>
+
+      <div x-show="stepForm.type === 'db_write'" class="space-y-2 mb-3">
+        <label class="text-xs text-muted">Write Template (JSON)</label>
+        <textarea rows="4" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm font-mono" x-model="stepForm.write_template_text"></textarea>
+      </div>
+
+      <div x-show="stepForm.type === 'llm_format'" class="space-y-2 mb-3">
+        <label class="text-xs text-muted">Prompt Template</label>
+        <textarea rows="4" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.prompt_template"></textarea>
+        <label class="text-xs flex items-center gap-2"><input type="checkbox" x-model="stepForm.sensitive_output"> Sensitive Output</label>
+      </div>
+
+      <div x-show="stepForm.type === 'compute'" class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-3">
+        <div>
+          <label class="text-xs text-muted">Operation</label>
+          <select class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.operation">
+            <option value="date_add">date_add</option>
+            <option value="date_diff">date_diff</option>
+            <option value="count">count</option>
+            <option value="sum">sum</option>
+            <option value="sha256">sha256</option>
+            <option value="concat">concat</option>
+            <option value="now">now</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-muted">Input</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.input">
+        </div>
+      </div>
+
+      <div x-show="stepForm.type === 'integration'" class="grid grid-cols-1 md:grid-cols-2 gap-2 mb-3">
+        <div>
+          <label class="text-xs text-muted">Integration</label>
+          <select class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.integration">
+            <option value="ticketing">ticketing</option>
+            <option value="email">email</option>
+            <option value="webhook">webhook</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-muted">Action</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.action">
+        </div>
+        <div class="md:col-span-2">
+          <label class="text-xs text-muted">Payload Template (JSON)</label>
+          <textarea rows="3" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm font-mono" x-model="stepForm.payload_template_text"></textarea>
+        </div>
+      </div>
+
+      <div x-show="stepForm.type === 'notify'" class="space-y-2 mb-3">
+        <label class="text-xs text-muted">Payload Template (JSON)</label>
+        <textarea rows="3" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm font-mono" x-model="stepForm.payload_template_text"></textarea>
+      </div>
+
+      <div x-show="stepForm.type === 'condition'" class="grid grid-cols-1 md:grid-cols-3 gap-2 mb-3">
+        <div class="md:col-span-3">
+          <label class="text-xs text-muted">Condition expression</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.condition">
+        </div>
+        <div>
+          <label class="text-xs text-muted">If True</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.if_true">
+        </div>
+        <div>
+          <label class="text-xs text-muted">If False</label>
+          <input class="mt-1 w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.if_false">
+        </div>
+      </div>
+
+      <div x-show="stepForm.type === 'llm_decide'" class="space-y-2 mb-3">
+        <label class="text-xs text-muted">Decision Prompt</label>
+        <textarea rows="3" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm" x-model="stepForm.prompt"></textarea>
+        <label class="text-xs text-muted">Options (JSON map)</label>
+        <textarea rows="3" class="w-full bg-bg border border-borderc rounded-card px-2.5 py-2 text-sm font-mono" x-model="stepForm.options_text"></textarea>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button class="px-3 py-2 rounded-card bg-surface2 border border-borderc text-sm" @click="closeStepModal()">Cancel</button>
+        <button class="px-3 py-2 rounded-card bg-primary text-white text-sm font-semibold" @click="saveStepFromModal()">Save Step</button>
+      </div>
+    </div>
+  </div>
+
+  <div
+    x-show="globalError"
+    x-transition
+    class="fixed top-14 right-4 max-w-sm z-50 border border-error/40 bg-error/10 rounded-card px-3 py-2 text-sm text-error shadow-card">
+    <div class="font-semibold mb-1">Error</div>
+    <div x-text="globalError"></div>
+  </div>
+
+  <script>
+    function ztaConsole() {
+      return {
+        baseUrl: window.location.origin,
+        tenantId: '00000000-0000-0000-0000-000000000001',
+        defaultApproverId: '11111111-1111-1111-1111-111111111111',
+        persona: 'staff',
+
+        isConnected: false,
+        healthDetail: {},
+
+        activePanel: 'welcome',
+        selectedItem: null,
+        registryItem: {
+          id: 'registry_editor',
+          type: 'registry',
+          panel_type: 'registry',
+          label: 'Registry Editor',
+          description: 'Edit template_config in registry',
+        },
+
+        isRunning: false,
+        currentResult: null,
+        capturedToken: null,
+        capturedExecutionId: null,
+        confirmCountdown: null,
+        confirmTimer: null,
+        pollInterval: null,
+
+        selectedRegistry: null,
+        editingTemplate: null,
+        templateDirty: false,
+        validationResult: null,
+
+        stepModalOpen: false,
+        stepModalIndex: null,
+        stepForm: {
+          step_id: '',
+          type: 'db_query',
+          output_key: '',
+          query_template: '',
+          write_template_text: '{\n  "table": "",\n  "fields": {}\n}',
+          prompt_template: '',
+          operation: 'now',
+          input: '',
+          integration: 'ticketing',
+          action: 'create_ticket',
+          payload_template_text: '{\n  "title": "",\n  "description": ""\n}',
+          condition: '',
+          if_true: '',
+          if_false: '',
+          prompt: '',
+          options_text: '{\n  "yes": "",\n  "no": ""\n}',
+          sensitive_output: false,
+        },
+
+        runHistory: [],
+        search: '',
+        systemResults: {},
+        globalError: '',
+
+        agents: [
+          { id: 'leave_balance_v1', type: 'agent', panel_type: 'runner', label: 'leave_balance_v1', description: 'Check employee leave balance', defaultQuery: 'check my leave balance', allowedPersonas: ['staff', 'admin'], status: 'active', category: 'HR', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'leave_approval_v1', type: 'agent', panel_type: 'runner', label: 'leave_approval_v1', description: 'Submit a leave request', defaultQuery: 'apply for 3 days annual leave', allowedPersonas: ['staff', 'admin'], status: 'active', category: 'HR', isRisky: false, requiresConfirmation: false, requiresApproval: true },
+          { id: 'upi_payment_v1', type: 'agent', panel_type: 'runner', label: 'upi_payment_v1', description: 'Process a UPI payment', defaultQuery: 'send payment of 500 rupees', allowedPersonas: ['staff', 'admin'], status: 'active', category: 'Finance', isRisky: true, requiresConfirmation: true, requiresApproval: false },
+          { id: 'meeting_scheduler_v1', type: 'agent', panel_type: 'runner', label: 'meeting_scheduler_v1', description: 'Schedule a meeting', defaultQuery: 'schedule a team meeting tomorrow at 3pm', allowedPersonas: ['staff', 'admin', 'student'], status: 'active', category: 'Productivity', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'sensitive_field_monitor_v1', type: 'agent', panel_type: 'runner', label: 'sensitive_field_monitor_v1', description: 'Monitor sensitive data access', defaultQuery: 'run sensitive field access monitor', allowedPersonas: ['admin', 'system'], status: 'active', category: 'Security', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'result_notification_v1', type: 'agent', panel_type: 'runner', label: 'result_notification_v1', description: 'Send a result notification', defaultQuery: 'send result notification to staff', allowedPersonas: ['staff', 'admin', 'system'], status: 'active', category: 'Notification', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'fee_reminder_v1', type: 'agent', panel_type: 'runner', label: 'fee_reminder_v1', description: 'Send fee payment reminder', defaultQuery: 'send fee reminder for pending dues', allowedPersonas: ['admin', 'system'], status: 'active', category: 'Notification', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'email_draft_send_v1', type: 'agent', panel_type: 'runner', label: 'email_draft_send_v1', description: 'Draft and send an email', defaultQuery: 'draft and send a welcome email', allowedPersonas: ['staff', 'admin'], status: 'beta', category: 'Notification', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+          { id: 'bulk_notification_v1', type: 'agent', panel_type: 'runner', label: 'bulk_notification_v1', description: 'Send bulk notification to all users', defaultQuery: 'send bulk notification to all staff', allowedPersonas: ['admin', 'system'], status: 'beta', category: 'Notification', isRisky: true, requiresConfirmation: true, requiresApproval: false },
+          { id: 'refund_processing_v1', type: 'agent', panel_type: 'runner', label: 'refund_processing_v1', description: 'Process a refund', defaultQuery: 'process refund for last transaction', allowedPersonas: ['admin', 'system'], status: 'beta', category: 'Finance', isRisky: true, requiresConfirmation: true, requiresApproval: false },
+          { id: 'payroll_query_v1', type: 'agent', panel_type: 'runner', label: 'payroll_query_v1', description: 'Query payroll information', defaultQuery: 'what is my current payroll details', allowedPersonas: ['admin', 'system'], status: 'beta', category: 'Finance', isRisky: false, requiresConfirmation: false, requiresApproval: false },
+        ],
+
+        actions: [
+          { id: 'dsar_request_v1', type: 'action', panel_type: 'runner', label: 'dsar_request_v1', description: 'Initiate a DSAR compliance request', defaultQuery: 'initiate DSAR request for subject data', allowedPersonas: ['staff','admin','system'], category: 'Compliance', isRisky: false, requiresConfirmation: false, requiresApproval: true, status: 'active' },
+          { id: 'erasure_request_v1', type: 'action', panel_type: 'runner', label: 'erasure_request_v1', description: 'Execute data erasure request', defaultQuery: 'execute erasure for inactive records', allowedPersonas: ['admin','system'], category: 'Compliance', isRisky: true, requiresConfirmation: true, requiresApproval: true, status: 'active' },
+          { id: 'escalate_to_manager_v1', type: 'action', panel_type: 'runner', label: 'escalate_to_manager_v1', description: 'Escalate issue to manager with SLA', defaultQuery: 'escalate access violation to manager', allowedPersonas: ['staff','admin','system'], category: 'Governance', isRisky: false, requiresConfirmation: false, requiresApproval: false, status: 'active' },
+          { id: 'bulk_soft_delete_v1', type: 'action', panel_type: 'runner', label: 'bulk_soft_delete_v1', description: 'Bulk soft delete records', defaultQuery: 'bulk soft delete all inactive records', allowedPersonas: ['admin','system'], category: 'Governance', isRisky: true, requiresConfirmation: true, requiresApproval: false, status: 'active' },
+          { id: 'field_masking_update_v1', type: 'action', panel_type: 'runner', label: 'field_masking_update_v1', description: 'Update field sensitivity and masking', defaultQuery: 'apply masking to salary fields', allowedPersonas: ['admin','system'], category: 'Security', isRisky: false, requiresConfirmation: false, requiresApproval: true, status: 'active' },
+          { id: 'consent_withdrawal_v1', type: 'action', panel_type: 'runner', label: 'consent_withdrawal_v1', description: 'Process consent withdrawal', defaultQuery: 'withdraw analytics and marketing consent', allowedPersonas: ['staff','admin','system'], category: 'Compliance', isRisky: false, requiresConfirmation: true, requiresApproval: false, status: 'active' },
+          { id: 'incident_response_v1', type: 'action', panel_type: 'runner', label: 'incident_response_v1', description: 'Activate incident response protocol', defaultQuery: 'activate incident response for data breach', allowedPersonas: ['admin','system'], category: 'Security', isRisky: true, requiresConfirmation: true, requiresApproval: false, status: 'active' },
+          { id: 'policy_update_v1', type: 'action', panel_type: 'runner', label: 'policy_update_v1', description: 'Deploy new policy version', defaultQuery: 'deploy updated data retention policy', allowedPersonas: ['admin','system'], category: 'Governance', isRisky: false, requiresConfirmation: false, requiresApproval: true, status: 'active' },
+          { id: 'connector_refresh_v1', type: 'action', panel_type: 'runner', label: 'connector_refresh_v1', description: 'Refresh connector schema', defaultQuery: 'refresh HR connector schema', allowedPersonas: ['admin','system'], category: 'Governance', isRisky: false, requiresConfirmation: false, requiresApproval: false, status: 'active' },
+          { id: 'audit_export_v1', type: 'action', panel_type: 'runner', label: 'audit_export_v1', description: 'Export signed audit trail', defaultQuery: 'export audit logs for last 30 days', allowedPersonas: ['admin','system'], category: 'Compliance', isRisky: false, requiresConfirmation: false, requiresApproval: true, status: 'active' },
+          { id: 'segment_activation_v1', type: 'action', panel_type: 'runner', label: 'segment_activation_v1', description: 'Activate audience segment export', defaultQuery: 'activate marketing segment for active staff', allowedPersonas: ['admin','system'], category: 'Governance', isRisky: true, requiresConfirmation: true, requiresApproval: true, status: 'active' },
+          { id: 'scheduled_reporting_v1', type: 'action', panel_type: 'runner', label: 'scheduled_reporting_v1', description: 'Generate scheduled compliance report', defaultQuery: 'generate monthly compliance report', allowedPersonas: ['admin','system'], category: 'Reporting', isRisky: false, requiresConfirmation: false, requiresApproval: false, status: 'active' },
+        ],
+
+        systemChecks: [
+          { id: 'health', type: 'system', panel_type: 'system', label: 'Health Check', description: 'Verify API, DB, Redis are up', endpoint: 'GET /health', validate: (r) => r.status === 'ok' },
+          { id: 'list_agents', type: 'system', panel_type: 'system', label: 'Agent Registry Integrity', description: 'Verify all 11 agents registered', endpoint: 'GET /system/agents', validate: (r) => Array.isArray(r) && r.length === 11 },
+          { id: 'tenant_config', type: 'system', panel_type: 'system', label: 'Tenant Config Check', description: 'Verify default tenant configs', endpoint: 'GET /admin/agents', validate: (r) => Array.isArray(r) && r.every(a => a.is_enabled && a.active_version_id) },
+          { id: 'exec_stats', type: 'system', panel_type: 'system', label: 'Execution Stats', description: 'View execution history and stats', endpoint: 'GET /system/executions', validate: () => true },
+        ],
+
+        async init() {
+          this.agents = this.agents.map((a) => ({ ...a, currentQuery: a.defaultQuery }));
+          this.actions = this.actions.map((a) => ({ ...a, currentQuery: a.defaultQuery }));
+          await this.checkHealth();
+          setInterval(() => this.checkHealth(), 60000);
+        },
+
+        async checkHealth() {
+          try {
+            const data = await this.apiRequest('/health', 'GET');
+            this.healthDetail = data;
+            this.isConnected = data.status === 'ok';
+          } catch (err) {
+            this.isConnected = false;
+            this.healthDetail = { error: err.message };
+          }
+        },
+
+        filteredAgents() {
+          const q = this.search.trim().toLowerCase();
+          if (!q) return this.agents;
+          return this.agents.filter((a) => [a.id, a.description, a.category].join(' ').toLowerCase().includes(q));
+        },
+
+        filteredActions() {
+          const q = this.search.trim().toLowerCase();
+          if (!q) return this.actions;
+          return this.actions.filter((a) => [a.id, a.description, a.category].join(' ').toLowerCase().includes(q));
+        },
+
+        filteredSystemChecks() {
+          const q = this.search.trim().toLowerCase();
+          if (!q) return this.systemChecks;
+          return this.systemChecks.filter((c) => [c.id, c.label, c.description].join(' ').toLowerCase().includes(q));
+        },
+
+        filteredTotalCount() {
+          return this.filteredSystemChecks().length + this.filteredAgents().length + this.filteredActions().length + 1;
+        },
+
+        isAllowedPersona(item) {
+          return item.allowedPersonas ? item.allowedPersonas.includes(this.persona) : true;
+        },
+
+        dotClass(item) {
+          if (item.status === 'beta') return 'bg-warning';
+          if (item.status === 'disabled') return 'bg-muted';
+          return 'bg-success';
+        },
+
+        selectItem(item) {
+          this.selectedItem = item;
+          this.activePanel = item.panel_type;
+          this.currentResult = null;
+          this.globalError = '';
+          this.capturedToken = null;
+          this.capturedExecutionId = null;
+          this.stopPolling();
+          this.stopConfirmCountdown();
+
+          if (item.type === 'agent' || item.type === 'action') {
+            if (!item.currentQuery) item.currentQuery = item.defaultQuery;
+          }
+
+          if (item.panel_type === 'registry') {
+            this.selectedRegistry = null;
+            this.editingTemplate = null;
+            this.validationResult = null;
+          }
+        },
+
+        async runItem(item, dryRun = false) {
+          this.globalError = '';
+          this.isRunning = true;
+          this.currentResult = { state: 'loading', item };
+
+          try {
+            let data;
+            if (item.type === 'agent') {
+              data = await this.runAgent(item);
+            } else if (item.type === 'action') {
+              data = await this.runAction(item, dryRun);
+            } else {
+              data = await this.runSystemCheck(item);
+            }
+
+            if (item.type === 'system') {
+              this.currentResult = {
+                state: 'completed',
+                output_summary: 'System check completed',
+                data,
+                item,
+              };
+              this.addToHistory(item, this.currentResult);
+            } else {
+              this.handleResponse(data, item);
+            }
+          } catch (err) {
+            this.currentResult = {
+              state: 'error',
+              output_summary: err.message || 'Network error',
+              error_detail: err.message || 'Network error',
+              item,
+            };
+            this.addToHistory(item, this.currentResult);
+          } finally {
+            this.isRunning = false;
+          }
+        },
+
+        async runAgent(item) {
+          return await this.apiRequest('/execute', 'POST', {
+            persona: this.persona,
+            query: item.currentQuery || item.defaultQuery,
+            tenant_id: this.tenantId,
+          });
+        },
+
+        async runAction(item, dryRun) {
+          const path = `/actions/${item.id}/execute${dryRun ? '?dry_run=true' : ''}`;
+          return await this.apiRequest(path, 'POST', {
+            persona: this.persona,
+            query: item.currentQuery || item.defaultQuery,
+            tenant_id: this.tenantId,
+          });
+        },
+
+        async runSystemCheck(item) {
+          if (item.id === 'health') {
+            const raw = await this.apiRequest('/health', 'GET');
+            this.systemResults[item.id] = { ok: item.validate(raw), raw };
+            return raw;
+          }
+
+          if (item.id === 'list_agents') {
+            const raw = await this.apiRequest('/system/agents', 'GET');
+            this.systemResults[item.id] = { ok: item.validate(raw), raw, count: raw.length };
+            return raw;
+          }
+
+          if (item.id === 'tenant_config') {
+            const raw = await this.apiRequest('/admin/agents', 'GET');
+            const rows = raw.map((a) => ({ agent_id: a.agent_id, ok: !!(a.is_enabled && a.active_version_id) }));
+            this.systemResults[item.id] = { ok: item.validate(raw), raw, rows };
+            return raw;
+          }
+
+          if (item.id === 'exec_stats') {
+            const raw = await this.apiRequest('/system/executions', 'GET');
+            this.systemResults[item.id] = { ok: item.validate(raw), raw };
+            return raw;
+          }
+
+          return {};
+        },
+
+        async runAllSystemChecks() {
+          this.isRunning = true;
+          try {
+            for (const check of this.systemChecks) {
+              await this.runSystemCheck(check);
+            }
+            this.currentResult = {
+              state: 'completed',
+              output_summary: 'All system checks completed',
+              data: this.systemResults,
+            };
+          } catch (err) {
+            this.currentResult = {
+              state: 'error',
+              output_summary: err.message || 'Run all failed',
+            };
+          } finally {
+            this.isRunning = false;
+          }
+        },
+
+        handleResponse(data, item) {
+          if (data.confirmation_token) {
+            this.capturedToken = data.confirmation_token;
+            this.startConfirmCountdown(900);
+          }
+
+          if (data.execution_id) {
+            this.capturedExecutionId = data.execution_id;
+          }
+
+          const waitingStates = ['running', 'waiting_confirmation', 'waiting_approval'];
+          if (waitingStates.includes(data.state) && data.execution_id) {
+            this.startPolling(data.execution_id, item.type);
+          }
+
+          this.currentResult = { ...data, item, timestamp: Date.now() };
+          this.addToHistory(item, data);
+
+          if (data.state === 'completed' && data.execution_id) {
+            this.enrichCompletedResult(data.execution_id, item.type);
+          }
+        },
+
+        async enrichCompletedResult(executionId, itemType) {
+          try {
+            const details = await this.pollExecution(executionId, itemType);
+            this.currentResult = { ...this.currentResult, ...details };
+          } catch (_err) {
+            // Keep original response when detail fetch is unavailable.
+          }
+        },
+
+        async pollExecution(executionId, itemType) {
+          if (itemType === 'action') {
+            try {
+              return await this.apiRequest(`/actions/executions/${executionId}`, 'GET');
+            } catch (e) {
+              return await this.apiRequest(`/executions/${executionId}/status`, 'GET');
+            }
+          }
+          return await this.apiRequest(`/executions/${executionId}/status`, 'GET');
+        },
+
+        startPolling(executionId, itemType) {
+          this.stopPolling();
+          this.pollInterval = setInterval(async () => {
+            try {
+              const data = await this.pollExecution(executionId, itemType);
+              this.currentResult = { ...this.currentResult, ...data };
+              const terminal = ['completed', 'failed', 'rolled_back', 'cancelled'];
+              if (terminal.includes(data.state)) {
+                this.stopPolling();
+              }
+            } catch (err) {
+              this.stopPolling();
+            }
+          }, 2000);
+        },
+
+        stopPolling() {
+          if (this.pollInterval) {
+            clearInterval(this.pollInterval);
+            this.pollInterval = null;
+          }
+        },
+
+        startConfirmCountdown(seconds) {
+          this.stopConfirmCountdown();
+          this.confirmCountdown = seconds;
+          this.confirmTimer = setInterval(async () => {
+            this.confirmCountdown -= 1;
+            if (this.confirmCountdown <= 0) {
+              const expiredToken = this.capturedToken;
+              this.stopConfirmCountdown();
+              this.capturedToken = null;
+              if (expiredToken) {
+                try {
+                  await this.apiRequest(`/confirm/${expiredToken}`, 'DELETE');
+                } catch (_err) {
+                  // Token may already be invalid; keep UI fallback state.
+                }
+              }
+              if (this.currentResult && this.currentResult.state === 'waiting_confirmation') {
+                this.currentResult = {
+                  ...this.currentResult,
+                  state: 'failed',
+                  output_summary: 'Token expired. Click Run Again.',
+                };
+              }
+            }
+          }, 1000);
+        },
+
+        stopConfirmCountdown() {
+          if (this.confirmTimer) {
+            clearInterval(this.confirmTimer);
+            this.confirmTimer = null;
+          }
+          this.confirmCountdown = null;
+        },
+
+        formatCountdown(seconds) {
+          if (seconds === null || seconds === undefined) return '00:00';
+          const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+          const s = (seconds % 60).toString().padStart(2, '0');
+          return `${m}:${s}`;
+        },
+
+        async confirmExecution() {
+          if (!this.capturedToken) return;
+          try {
+            const data = await this.apiRequest(`/confirm/${this.capturedToken}`, 'POST');
+            this.stopConfirmCountdown();
+            this.capturedToken = null;
+            this.handleResponse(data, this.selectedItem);
+          } catch (err) {
+            this.globalError = err.message || 'Confirm failed';
+            if (this.globalError.toLowerCase().includes('expired') || this.globalError.toLowerCase().includes('invalid')) {
+              this.capturedToken = null;
+              this.stopConfirmCountdown();
+            }
+          }
+        },
+
+        async cancelExecution() {
+          if (!this.capturedToken) return;
+          try {
+            const data = await this.apiRequest(`/confirm/${this.capturedToken}`, 'DELETE');
+            this.currentResult = { ...data, item: this.selectedItem };
+          } catch (err) {
+            this.currentResult = {
+              state: 'failed',
+              output_summary: err.message || 'Cancel failed',
+              item: this.selectedItem,
+            };
+          } finally {
+            this.capturedToken = null;
+            this.stopConfirmCountdown();
+          }
+        },
+
+        async approveExecution() {
+          if (!this.capturedExecutionId) return;
+          try {
+            const data = await this.apiRequest(`/admin/actions/${this.capturedExecutionId}/approve`, 'POST', {
+              approver_id: this.defaultApproverId,
+            });
+            this.handleResponse(data, this.selectedItem);
+            await this.pollOnceAfterDecision(this.capturedExecutionId, this.selectedItem?.type);
+          } catch (err) {
+            this.globalError = err.message || 'Approve failed';
+          }
+        },
+
+        async rejectExecution() {
+          if (!this.capturedExecutionId) return;
+          try {
+            const data = await this.apiRequest(`/admin/actions/${this.capturedExecutionId}/reject`, 'POST', {
+              approver_id: this.defaultApproverId,
+              reason: 'Rejected via test UI',
+            });
+            this.handleResponse(data, this.selectedItem);
+            await this.pollOnceAfterDecision(this.capturedExecutionId, this.selectedItem?.type);
+          } catch (err) {
+            this.globalError = err.message || 'Reject failed';
+          }
+        },
+
+        async pollOnceAfterDecision(executionId, itemType) {
+          try {
+            const data = await this.pollExecution(executionId, itemType);
+            this.currentResult = { ...this.currentResult, ...data };
+          } catch (err) {
+            // Non-fatal, keep current result.
+          }
+        },
+
+        registryList() {
+          return [...this.agents, ...this.actions];
+        },
+
+        async selectRegistryTarget(item) {
+          this.selectedRegistry = item;
+          this.validationResult = null;
+          this.templateDirty = false;
+          this.editingTemplate = null;
+
+          if (item.type === 'agent') {
+            await this.loadTemplate(item.id);
+          } else {
+            try {
+              const actionMeta = await this.apiRequest(`/actions/${item.id}`, 'GET');
+              this.editingTemplate = null;
+              this.validationResult = null;
+              this.globalError = '';
+              this.currentResult = {
+                state: 'completed',
+                output_summary: 'Action metadata loaded. Action template edit endpoint is not exposed.',
+                data: actionMeta,
+              };
+            } catch (err) {
+              this.globalError = err.message || 'Failed to load action metadata';
+            }
+          }
+        },
+
+        async loadTemplate(agentId) {
+          const payload = await this.apiRequest(`/system/agents/${agentId}/template`, 'GET');
+          const template = payload.template || {};
+          if (!template.steps) template.steps = [];
+          if (!template.allowed_personas) template.allowed_personas = [];
+          if (!template.intent_keywords) template.intent_keywords = [];
+          this.editingTemplate = template;
+          this.templateDirty = false;
+        },
+
+        async saveDraft() {
+          if (!this.editingTemplate || !this.selectedRegistry || this.selectedRegistry.type !== 'agent') return;
+          const data = await this.apiRequest(`/system/agents/${this.selectedRegistry.id}/template`, 'PUT', {
+            template: this.editingTemplate,
+            actor_user_id: this.defaultApproverId,
+          });
+          this.templateDirty = false;
+          this.globalError = '';
+          return data;
+        },
+
+        async validateTemplate() {
+          if (!this.editingTemplate) return;
+          this.validationResult = await this.apiRequest('/registry/validate', 'POST', {
+            template: this.editingTemplate,
+          });
+        },
+
+        async publishTemplate() {
+          if (!this.editingTemplate || !this.selectedRegistry || this.selectedRegistry.type !== 'agent') return;
+          await this.validateTemplate();
+          if (!this.validationResult || !this.validationResult.valid) return;
+          const data = await this.apiRequest(`/system/agents/${this.selectedRegistry.id}/publish`, 'POST', {
+            actor_user_id: this.defaultApproverId,
+          });
+          this.templateDirty = false;
+          this.globalError = '';
+          this.currentResult = {
+            state: 'completed',
+            output_summary: `Published as v${data.active_version_id ? 'next' : '1'}`,
+            data,
+          };
+          return data;
+        },
+
+        openStepModal(index) {
+          this.stepModalOpen = true;
+          this.stepModalIndex = index;
+
+          if (index === null) {
+            this.stepForm = {
+              step_id: '',
+              type: 'db_query',
+              output_key: '',
+              query_template: '',
+              write_template_text: '{\n  "table": "",\n  "fields": {}\n}',
+              prompt_template: '',
+              operation: 'now',
+              input: '',
+              integration: 'ticketing',
+              action: 'create_ticket',
+              payload_template_text: '{\n  "title": "",\n  "description": ""\n}',
+              condition: '',
+              if_true: '',
+              if_false: '',
+              prompt: '',
+              options_text: '{\n  "yes": "",\n  "no": ""\n}',
+              sensitive_output: false,
+            };
+            return;
+          }
+
+          const step = this.editingTemplate.steps[index] || {};
+          this.stepForm = {
+            step_id: step.step_id || '',
+            type: step.type || 'db_query',
+            output_key: step.output_key || '',
+            query_template: step.query_template || '',
+            write_template_text: JSON.stringify(step.write_template || { table: '', fields: {} }, null, 2),
+            prompt_template: step.prompt_template || '',
+            operation: step.operation || 'now',
+            input: step.input || '',
+            integration: step.integration || 'ticketing',
+            action: step.action || 'create_ticket',
+            payload_template_text: JSON.stringify(step.payload_template || { title: '', description: '' }, null, 2),
+            condition: step.condition || '',
+            if_true: step.if_true || '',
+            if_false: step.if_false || '',
+            prompt: step.prompt || '',
+            options_text: JSON.stringify(step.options || { yes: '', no: '' }, null, 2),
+            sensitive_output: !!step.sensitive_output,
+          };
+        },
+
+        closeStepModal() {
+          this.stepModalOpen = false;
+          this.stepModalIndex = null;
+        },
+
+        saveStepFromModal() {
+          if (!this.editingTemplate) return;
+          const base = {
+            step_id: this.stepForm.step_id,
+            type: this.stepForm.type,
+            output_key: this.stepForm.output_key,
+          };
+
+          try {
+            if (this.stepForm.type === 'db_query') {
+              base.query_template = this.stepForm.query_template;
+              base.sensitive_output = this.stepForm.sensitive_output;
+            } else if (this.stepForm.type === 'db_write') {
+              base.write_template = JSON.parse(this.stepForm.write_template_text || '{}');
+            } else if (this.stepForm.type === 'llm_format') {
+              base.prompt_template = this.stepForm.prompt_template;
+              base.sensitive_output = this.stepForm.sensitive_output;
+            } else if (this.stepForm.type === 'compute') {
+              base.operation = this.stepForm.operation;
+              base.input = this.stepForm.input;
+            } else if (this.stepForm.type === 'integration') {
+              base.integration = this.stepForm.integration;
+              base.action = this.stepForm.action;
+              base.payload_template = JSON.parse(this.stepForm.payload_template_text || '{}');
+            } else if (this.stepForm.type === 'notify') {
+              base.payload_template = JSON.parse(this.stepForm.payload_template_text || '{}');
+            } else if (this.stepForm.type === 'condition') {
+              base.condition = this.stepForm.condition;
+              base.if_true = this.stepForm.if_true;
+              base.if_false = this.stepForm.if_false;
+            } else if (this.stepForm.type === 'llm_decide') {
+              base.prompt = this.stepForm.prompt;
+              base.options = JSON.parse(this.stepForm.options_text || '{}');
+            }
+          } catch (err) {
+            this.globalError = 'Invalid JSON in step editor';
+            return;
+          }
+
+          if (!Array.isArray(this.editingTemplate.steps)) this.editingTemplate.steps = [];
+          if (this.stepModalIndex === null) {
+            this.editingTemplate.steps.push(base);
+          } else {
+            this.editingTemplate.steps[this.stepModalIndex] = base;
+          }
+          this.templateDirty = true;
+          this.closeStepModal();
+        },
+
+        deleteStep(index) {
+          if (!this.editingTemplate || !Array.isArray(this.editingTemplate.steps)) return;
+          this.editingTemplate.steps.splice(index, 1);
+          this.templateDirty = true;
+        },
+
+        moveStep(index, delta) {
+          if (!this.editingTemplate || !Array.isArray(this.editingTemplate.steps)) return;
+          const target = index + delta;
+          if (target < 0 || target >= this.editingTemplate.steps.length) return;
+          const arr = this.editingTemplate.steps;
+          [arr[index], arr[target]] = [arr[target], arr[index]];
+          this.templateDirty = true;
+        },
+
+        addTag(field, value) {
+          if (!this.editingTemplate) return;
+          const clean = (value || '').trim();
+          if (!clean) return;
+          if (!Array.isArray(this.editingTemplate[field])) this.editingTemplate[field] = [];
+          if (!this.editingTemplate[field].includes(clean)) {
+            this.editingTemplate[field].push(clean);
+            this.templateDirty = true;
+          }
+        },
+
+        removeTag(field, index) {
+          if (!this.editingTemplate || !Array.isArray(this.editingTemplate[field])) return;
+          this.editingTemplate[field].splice(index, 1);
+          this.templateDirty = true;
+        },
+
+        openRegistryFromFailure() {
+          const failedItem = this.currentResult?.item || this.selectedItem;
+          this.selectItem(this.registryItem);
+          if (failedItem && failedItem.type === 'agent') {
+            this.selectRegistryTarget(failedItem);
+          }
+        },
+
+        addToHistory(item, result) {
+          const entry = {
+            id: item.id,
+            name: item.id,
+            persona: this.persona,
+            state: result.state,
+            duration: result.duration_ms,
+            timestamp: Date.now(),
+            item: { ...item },
+            result: { ...result },
+          };
+          this.runHistory.unshift(entry);
+          if (this.runHistory.length > 8) this.runHistory = this.runHistory.slice(0, 8);
+        },
+
+        loadHistoryEntry(entry) {
+          const current = this.findItem(entry.item.id, entry.item.type) || entry.item;
+          this.selectItem(current);
+          this.currentResult = entry.result;
+        },
+
+        findItem(id, type) {
+          if (type === 'agent') return this.agents.find((a) => a.id === id) || null;
+          if (type === 'action') return this.actions.find((a) => a.id === id) || null;
+          if (type === 'system') return this.systemChecks.find((a) => a.id === id) || null;
+          return null;
+        },
+
+        historyPillClass(state, previewOnly) {
+          if (previewOnly) return 'bg-info/20 text-info border-info/30';
+          if (state === 'completed') return 'bg-success/20 text-success border-success/30';
+          if (state === 'failed' || state === 'error') return 'bg-error/20 text-error border-error/30';
+          if (state === 'waiting_confirmation' || state === 'waiting_approval') return 'bg-warning/20 text-warning border-warning/30';
+          if (state === 'running') return 'bg-primary/20 text-primary border-primary/30';
+          return 'bg-surface2 text-muted border-borderc';
+        },
+
+        historyIcon(state, previewOnly) {
+          if (previewOnly) return '👁';
+          if (state === 'completed') return '✓';
+          if (state === 'failed' || state === 'error') return '✗';
+          if (state === 'waiting_confirmation' || state === 'waiting_approval') return '⚠';
+          if (state === 'running') return '⟳';
+          return '•';
+        },
+
+        getStateBadgeClass(state) {
+          const map = {
+            completed: 'bg-success/20 text-success',
+            failed: 'bg-error/20 text-error',
+            error: 'bg-error/20 text-error',
+            running: 'bg-primary/20 text-primary animate-pulse',
+            waiting_confirmation: 'bg-warning/20 text-warning',
+            waiting_approval: 'bg-warning/20 text-warning',
+            init: 'bg-muted/20 text-muted',
+            validated: 'bg-muted/20 text-muted',
+            dry_run: 'bg-info/20 text-info',
+          };
+          return map[state] || 'bg-muted/20 text-muted';
+        },
+
+        knownState(result) {
+          const known = ['loading', 'completed', 'failed', 'error', 'waiting_confirmation', 'waiting_approval', 'running'];
+          return known.includes(result.state) || result.preview_only;
+        },
+
+        failureReason() {
+          if (!this.currentResult) return 'Unknown failure';
+          return this.currentResult.output_summary || this.currentResult.error_detail || this.currentResult.message || 'Unknown failure';
+        },
+
+        short(value) {
+          if (!value) return '—';
+          const s = String(value);
+          if (s.length <= 14) return s;
+          return s.slice(0, 10) + '...';
+        },
+
+        truncateTenant(value) {
+          if (!value) return 'no-tenant';
+          if (value.length <= 14) return value;
+          return value.slice(0, 8) + '...' + value.slice(-4);
+        },
+
+        editTenantId() {
+          const next = window.prompt('Enter tenant ID', this.tenantId);
+          if (next && next.trim()) this.tenantId = next.trim();
+        },
+
+        quickRunSystem(id) {
+          const check = this.systemChecks.find((s) => s.id === id);
+          if (!check) return;
+          this.selectItem(check);
+          this.runItem(check);
+        },
+
+        quickRunAgent(id) {
+          const item = this.agents.find((a) => a.id === id);
+          if (!item) return;
+          this.selectItem(item);
+          this.runItem(item);
+        },
+
+        quickRunActionDry(id) {
+          const item = this.actions.find((a) => a.id === id);
+          if (!item) return;
+          this.selectItem(item);
+          this.runItem(item, true);
+        },
+
+        pretty(data) {
+          try {
+            return JSON.stringify(data ?? {}, null, 2);
+          } catch (_err) {
+            return String(data);
+          }
+        },
+
+        copyText(text) {
+          if (!text) return;
+          navigator.clipboard?.writeText(String(text));
+        },
+
+        stepTypeClass(type) {
+          const t = String(type || 'condition');
+          return `step-type-${t}`;
+        },
+
+        async apiRequest(path, method = 'GET', body = null) {
+          const headers = {
+            'X-Tenant-ID': this.tenantId,
+            'X-Persona': this.persona,
+          };
+          if (body !== null) headers['Content-Type'] = 'application/json';
+
+          let response;
+          try {
+            response = await fetch(`${this.baseUrl}${path}`, {
+              method,
+              headers,
+              body: body !== null ? JSON.stringify(body) : undefined,
+            });
+          } catch (err) {
+            throw new Error(`⚡ Cannot reach API at ${this.baseUrl}. Make sure docker compose up is running.`);
+          }
+
+          let data = null;
+          try {
+            data = await response.json();
+          } catch (_err) {
+            data = null;
+          }
+
+          if (!response.ok) {
+            throw new Error(this.buildHttpError(response.status, data, path));
+          }
+
+          return data;
+        },
+
+        buildHttpError(status, data, path) {
+          const detail = this.extractDetail(data);
+
+          if (status === 422) {
+            if (Array.isArray(data?.detail)) {
+              const fields = data.detail.map((d) => `${(d.loc || []).join('.')}: ${d.msg}`).join('; ');
+              return `Validation error (422): ${fields}`;
+            }
+            return `Validation error (422): ${detail || 'Invalid request payload'}`;
+          }
+
+          if (status === 403) {
+            return `🔒 Access denied: ${detail || 'Forbidden by invariant checks'}`;
+          }
+
+          if (status === 404) {
+            return 'Agent/action not found in registry. Run System Check → Agent Registry Integrity.';
+          }
+
+          if (status === 500) {
+            return `Server error. Check docker logs. ${detail ? 'Detail: ' + detail : ''}`;
+          }
+
+          if (detail && (detail.toLowerCase().includes('expired') || detail.toLowerCase().includes('invalid token'))) {
+            return 'Token expired. Click Run Again.';
+          }
+
+          return `HTTP ${status} on ${path}: ${detail || 'Unexpected API error'}`;
+        },
+
+        extractDetail(data) {
+          if (!data) return '';
+          if (typeof data === 'string') return data;
+          if (typeof data.detail === 'string') return data.detail;
+          if (typeof data.error === 'string') return data.error;
+          try {
+            return JSON.stringify(data);
+          } catch (_err) {
+            return '';
+          }
+        },
+      };
+    }
+  </script>
+</body>
+</html>
