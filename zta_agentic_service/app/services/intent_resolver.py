@@ -181,6 +181,10 @@ def _score_candidate(
         return None
 
     keyword_score = _compute_keyword_score(query, agent.agent_id, keyword_map)
+    if keyword_score <= 0.0:
+        # Do not let persona score alone produce false-positive matches.
+        return None
+
     context_score = _compute_context_score(query, agent.agent_id)
 
     total = (
@@ -296,7 +300,7 @@ async def resolve(
                 confidence=0.0,
                 resolution_method="no_match",
                 candidates=[],
-                metadata={"reason": "all_candidates_excluded_by_persona"},
+                metadata={"reason": "no_keyword_match_or_persona_not_allowed"},
             )
 
         best = scored[0]

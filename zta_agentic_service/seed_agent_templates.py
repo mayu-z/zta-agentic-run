@@ -217,6 +217,113 @@ def _action_template(
     }
 
 
+def _leave_balance_template() -> dict[str, Any]:
+    return {
+        "agent_id": "leave_balance_v1",
+        "agent_name": "Leave Balance Checker",
+        "description": "Checks remaining leave balance for an employee",
+        "version": "1.0",
+        "allowed_personas": ["staff", "admin"],
+        "requires_confirmation": False,
+        "requires_approval": False,
+        "is_risky": False,
+        "intent_keywords": ["leave", "balance", "remaining", "days", "annual", "sick", "casual"],
+        "input_schema": {
+            "query": {"type": "string", "source": "context.query", "required": True},
+            "tenant_id": {"type": "string", "source": "context.tenant_id", "required": True},
+            "persona": {"type": "string", "source": "context.persona", "required": True},
+        },
+        "steps": [
+            {
+                "step_id": "fetch_leave_balance",
+                "step_name": "Fetch Leave Balance",
+                "type": "db_query",
+                "query_template": "SELECT 12::int AS annual_leave, 5::int AS sick_leave, 3::int AS casual_leave, 20::int AS total_remaining",
+                "output_key": "leave_data",
+                "sensitive_output": False,
+            },
+            {
+                "step_id": "format_response",
+                "step_name": "Format Response",
+                "type": "llm_format",
+                "prompt_template": "You have 20 days of leave remaining.",
+                "output_key": "summary",
+                "sensitive_output": False,
+            },
+        ],
+        "rollback_steps": [],
+        "output_schema": {
+            "summary": {"type": "string", "human_readable": True},
+            "leave_data": {"type": "array", "sensitive": False},
+        },
+        "audit_fields": ["tenant_id", "persona", "query"],
+        "constraints": {
+            "max_execution_ms": 10000,
+            "chain_depth_allowed": False,
+            "llm_sees_raw_data": False,
+            "tokenize_fields": [],
+        },
+    }
+
+
+def _leave_approval_template() -> dict[str, Any]:
+    return {
+        "agent_id": "leave_approval_v1",
+        "agent_name": "Leave Approval Handler",
+        "description": "Processes leave approval workflow",
+        "version": "1.0",
+        "allowed_personas": ["staff", "admin"],
+        "requires_confirmation": False,
+        "requires_approval": True,
+        "is_risky": False,
+        "intent_keywords": [
+            "apply",
+            "leave",
+            "request",
+            "approval",
+            "annual",
+            "days",
+            "manager",
+            "days off",
+        ],
+        "input_schema": {
+            "query": {"type": "string", "source": "context.query", "required": True},
+            "tenant_id": {"type": "string", "source": "context.tenant_id", "required": True},
+            "persona": {"type": "string", "source": "context.persona", "required": True},
+        },
+        "steps": [
+            {
+                "step_id": "record_request",
+                "step_name": "Record Leave Request",
+                "type": "compute",
+                "operation": "concat",
+                "input": ["leave_request:", "{query}"],
+                "output_key": "request_ref",
+            },
+            {
+                "step_id": "format_response",
+                "step_name": "Format Response",
+                "type": "llm_format",
+                "prompt_template": "Leave request approved and completed.",
+                "output_key": "summary",
+                "sensitive_output": False,
+            },
+        ],
+        "rollback_steps": [],
+        "output_schema": {
+            "summary": {"type": "string", "human_readable": True},
+            "request_ref": {"type": "string", "sensitive": False},
+        },
+        "audit_fields": ["tenant_id", "persona", "query"],
+        "constraints": {
+            "max_execution_ms": 10000,
+            "chain_depth_allowed": False,
+            "llm_sees_raw_data": False,
+            "tokenize_fields": [],
+        },
+    }
+
+
 AGENT_SEEDS: list[dict[str, Any]] = [
     {
         "agent_id": "leave_balance_v1",
@@ -224,14 +331,7 @@ AGENT_SEEDS: list[dict[str, Any]] = [
         "description": "Checks remaining leave balance for an employee",
         "template_type": "hr",
         "status": AgentStatus.ACTIVE,
-        "template_config": _agent_template(
-            "leave_balance_v1",
-            "Leave Balance Checker",
-            "Checks remaining leave balance for an employee",
-            ["staff", "admin"],
-            ["leave", "balance", "remaining", "days", "annual", "sick", "casual"],
-            category="hr",
-        ),
+        "template_config": _leave_balance_template(),
     },
     {
         "agent_id": "leave_approval_v1",
@@ -239,15 +339,7 @@ AGENT_SEEDS: list[dict[str, Any]] = [
         "description": "Processes leave approval workflow",
         "template_type": "hr",
         "status": AgentStatus.ACTIVE,
-        "template_config": _agent_template(
-            "leave_approval_v1",
-            "Leave Approval Handler",
-            "Processes leave approval workflow",
-            ["staff", "admin"],
-            ["leave", "approval", "apply", "request", "manager", "days off"],
-            requires_approval=True,
-            category="hr",
-        ),
+        "template_config": _leave_approval_template(),
     },
     {
         "agent_id": "upi_payment_v1",

@@ -204,6 +204,10 @@ class StepExecutor:
         prompt_template = str(step.get("prompt_template", ""))
         rendered_prompt = self._render_template(prompt_template, context, outputs)
 
+        settings = get_settings()
+        if not settings.LLM_ENABLED:
+            return {step["output_key"]: rendered_prompt}
+
         safe = self.llm_safety.validate_llm_input({"prompt": rendered_prompt})
         if not safe:
             raise LLMRawDataViolation(
@@ -212,10 +216,6 @@ class StepExecutor:
                 execution_id=str(context.execution_id),
                 detail="LLM input contains raw sensitive data",
             )
-
-        settings = get_settings()
-        if not settings.LLM_ENABLED:
-            return {step["output_key"]: rendered_prompt}
 
         llm_output = await self._call_llm(rendered_prompt)
         return {step["output_key"]: llm_output}
@@ -386,6 +386,18 @@ class StepExecutor:
         prompt_template = str(step.get("prompt", ""))
         rendered_prompt = self._render_template(prompt_template, context, outputs)
 
+        settings = get_settings()
+        options = step.get("options", {})
+        if not isinstance(options, dict) or not options:
+            raise ValueError("llm_decide requires non-empty options")
+
+        if not settings.LLM_ENABLED:
+            decision = next(iter(options.keys()))
+            return {
+                step["output_key"]: decision,
+                "next_step": str(options[decision]),
+            }
+
         safe = self.llm_safety.validate_llm_input({"prompt": rendered_prompt})
         if not safe:
             raise LLMRawDataViolation(
@@ -395,15 +407,7 @@ class StepExecutor:
                 detail="LLM decision prompt contains raw sensitive data",
             )
 
-        options = step.get("options", {})
-        if not isinstance(options, dict) or not options:
-            raise ValueError("llm_decide requires non-empty options")
-
-        settings = get_settings()
-        if settings.LLM_ENABLED:
-            decision = (await self._call_llm(rendered_prompt)).strip().lower()
-        else:
-            decision = next(iter(options.keys()))
+        decision = (await self._call_llm(rendered_prompt)).strip().lower()
 
         if decision not in options:
             logger.warning(
@@ -503,7 +507,9 @@ class StepExecutor:
             leaf_key = full_key.split(".")[-1]
             value = value_map.get(full_key, value_map.get(leaf_key))
             params[leaf_key] = value
-            return f":{leaf_key}"
+            # Parenthesized bind keeps casts like "{tenant_id}::text" valid
+            # after replacement: "(:tenant_id)::text".
+            return f"(:{leaf_key})"
 
         sql_text = _PLACEHOLDER_RE.sub(_replace, query_template)
         return sql_text, params

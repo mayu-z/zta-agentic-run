@@ -15,7 +15,6 @@ Sections:
 from __future__ import annotations
 
 import hashlib
-import json
 import inspect
 import uuid
 from datetime import datetime, timezone
@@ -89,11 +88,9 @@ async def get_enabled_agents_for_tenant(
         )
 
         if persona is not None:
-            # JSONB array contains check: '["staff"]' @> '"staff"'
+            # JSONB array contains check with proper JSONB bind type.
             stmt = stmt.where(
-                AgentDefinition.allowed_personas.op("@>")(
-                    json.dumps([persona.value])
-                )
+                AgentDefinition.allowed_personas.contains([persona.value])
             )
 
         result = await db.execute(stmt)

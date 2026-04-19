@@ -26,6 +26,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -73,7 +74,7 @@ class AgentDefinition(Base):
     )
     handler_class: Mapped[str] = mapped_column(String(200), nullable=False)
     allowed_personas: Mapped[list] = mapped_column(
-        JSONB, nullable=False, server_default="'[]'::jsonb"
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     requires_confirmation: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
@@ -92,7 +93,7 @@ class AgentDefinition(Base):
         String(20), nullable=False, default="1.0"
     )
     template_config: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default="'{}'::jsonb"
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     template_schema_version: Mapped[str] = mapped_column(
         String(10), nullable=False, default="1.0", server_default="1.0"
@@ -230,7 +231,7 @@ class TenantAgentConfig(Base):
         JSONB, nullable=True
     )
     submit_api_allowlist: Mapped[list] = mapped_column(
-        JSONB, nullable=False, server_default="'[]'::jsonb"
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -619,7 +620,7 @@ class ActionRegistry(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     required_permissions: Mapped[list] = mapped_column(
-        JSONB, nullable=False, server_default="'[]'::jsonb"
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     requires_approval: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False
@@ -643,7 +644,7 @@ class ActionRegistry(Base):
         Boolean, nullable=False, default=False
     )
     template_config: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, server_default="'{}'::jsonb"
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     template_schema_version: Mapped[str] = mapped_column(
         String(10), nullable=False, default="1.0", server_default="1.0"

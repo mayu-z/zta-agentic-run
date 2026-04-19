@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.invariants import (
     InvariantContext,
     InvariantViolation,
-    check_all_invariants,
+    check_tenant_isolation,
 )
 from app.core.logging import get_logger, trace_id_ctx
 from app.db.enums import ExecutionState, PersonaType
@@ -63,7 +63,7 @@ class Orchestrator:
                     "state": "failed",
                     "output_summary": (
                         "I could not map this to a safe registered agent. "
-                        "Please rephrase your request."
+                        "Please rephrase your request; your persona may not be allowed for this request."
                     ),
                     "data": {
                         "resolution_method": resolution.resolution_method,
@@ -105,7 +105,7 @@ class Orchestrator:
                 persona=request.persona.value,
             )
             try:
-                check_all_invariants(inv_ctx)
+                check_tenant_isolation(inv_ctx)
             except InvariantViolation as exc:
                 return {
                     "execution_id": None,

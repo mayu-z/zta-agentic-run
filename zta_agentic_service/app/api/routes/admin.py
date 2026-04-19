@@ -277,10 +277,41 @@ async def get_execution_audit(
     tenant_id: str = Depends(require_tenant_id),
     db: AsyncSession = Depends(get_db_session),
 ) -> dict:
-    """Get full audit trail for an execution."""
+    """Get full audit trail for a workflow or action execution."""
+    from sqlalchemy import select
+
+    from app.db.models import ActionAuditLog
     from app.services.state_machine import state_machine
 
     history = await state_machine.get_execution_history(db, execution_id)
+    if history:
+        return {
+            "execution_id": str(execution_id),
+            "audit_entries": [
+                {
+                    "id": str(entry.id),
+                    "event_type": entry.event_type,
+                    "actor": entry.actor,
+                    "outcome": entry.outcome,
+                    "payload_hash": entry.payload_hash,
+                    "detail": entry.detail,
+                    "created_at": entry.created_at.isoformat() if entry.created_at else None,
+                }
+                for entry in history
+            ],
+            "total_entries": len(history),
+        }
+
+    action_stmt = (
+        select(ActionAuditLog)
+        .where(
+            ActionAuditLog.action_execution_id == execution_id,
+            ActionAuditLog.tenant_id == UUID(tenant_id),
+        )
+        .order_by(ActionAuditLog.created_at.asc())
+    )
+    action_rows = (await db.execute(action_stmt)).scalars().all()
+
     return {
         "execution_id": str(execution_id),
         "audit_entries": [
@@ -293,9 +324,9 @@ async def get_execution_audit(
                 "detail": entry.detail,
                 "created_at": entry.created_at.isoformat() if entry.created_at else None,
             }
-            for entry in history
+            for entry in action_rows
         ],
-        "total_entries": len(history),
+        "total_entries": len(action_rows),
     }
 
 

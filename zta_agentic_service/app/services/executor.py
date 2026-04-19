@@ -84,6 +84,9 @@ class Executor:
                     actor="executor",
                     detail={"agent_id": execution.agent_id},
                 )
+                # Persist execution row and initial transitions before step loop so
+                # downstream transaction rollback does not erase the execution record.
+                await db.commit()
 
             is_risky = bool(template.get("is_risky", False))
             requires_confirmation = bool(template.get("requires_confirmation", False))
@@ -228,6 +231,12 @@ class Executor:
                     step_row.duration_ms = duration_ms
                     step_row.completed_at = datetime.now(UTC)
 
+                    # Clear aborted transaction state before writing failure updates.
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        pass
+
                     await self._run_template_rollback(db, template, context, outputs)
                     await state_machine.transition(
                         db,
@@ -288,6 +297,11 @@ class Executor:
                     }
                 },
             )
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+
             try:
                 await state_machine.transition(
                     db,

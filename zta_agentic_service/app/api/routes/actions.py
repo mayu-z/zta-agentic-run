@@ -3,6 +3,8 @@ Action routes — execute, dry-run, approve, reject, and audit action templates.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import datetime, timezone
 from uuid import UUID
@@ -55,6 +57,37 @@ def _get_action(action_id: str) -> BaseAction:
     if not cls:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found.")
     return cls()
+
+
+def _payload_hash(*parts: str) -> str:
+    raw = "|".join(parts)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _add_action_audit(
+    db: AsyncSession,
+    action_exec: ActionExecution,
+    *,
+    step_name: str,
+    actor: str,
+    event_type: str,
+    outcome: str,
+    detail: dict | None = None,
+) -> None:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    payload = json.dumps(detail or {}, sort_keys=True)
+    db.add(
+        ActionAuditLog(
+            action_execution_id=action_exec.id,
+            tenant_id=action_exec.tenant_id,
+            step_name=step_name,
+            actor=actor,
+            event_type=event_type,
+            outcome=outcome,
+            payload_hash=_payload_hash(str(action_exec.id), step_name, actor, outcome, now_iso, payload),
+            detail=detail or {},
+        )
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -182,6 +215,15 @@ async def execute_action(
     )
     db.add(action_exec)
     await db.flush()
+    _add_action_audit(
+        db,
+        action_exec,
+        step_name="init",
+        actor=request.persona.value,
+        event_type="execution_started",
+        outcome="running",
+        detail={"action_id": action_id, "dry_run": dry_run},
+    )
 
     if dry_run:
         step_types = [
@@ -204,6 +246,15 @@ async def execute_action(
         action_exec.preview_payload = preview
         action_exec.output_summary = f"Preview: {preview['affected_records']} template steps would run."
         action_exec.completed_at = datetime.now(timezone.utc)
+        _add_action_audit(
+            db,
+            action_exec,
+            step_name="dry_run",
+            actor=request.persona.value,
+            event_type="preview_generated",
+            outcome="success",
+            detail=preview,
+        )
         await db.commit()
         return {
             "execution_id": str(action_exec.id),
@@ -218,6 +269,15 @@ async def execute_action(
     if requires_confirmation and not request.confirmed:
         action_exec.state = "waiting_confirmation"
         token = uuid.uuid4()
+        _add_action_audit(
+            db,
+            action_exec,
+            step_name="precheck",
+            actor=request.persona.value,
+            event_type="waiting_confirmation",
+            outcome="pending",
+            detail={"requires_confirmation": True},
+        )
         await db.commit()
         return {
             "execution_id": str(action_exec.id),
@@ -237,6 +297,15 @@ async def execute_action(
         action_exec.rollback_available = bool(template.get("rollback_steps"))
         action_exec.ticket_id = str(outputs.get("ticket_id")) if outputs.get("ticket_id") else None
         action_exec.completed_at = datetime.now(timezone.utc)
+        _add_action_audit(
+            db,
+            action_exec,
+            step_name="execute",
+            actor=request.persona.value,
+            event_type="execution_completed",
+            outcome="success",
+            detail={"summary": action_exec.output_summary},
+        )
 
         await db.commit()
         return {
@@ -254,6 +323,15 @@ async def execute_action(
         action_exec.state = "failed"
         action_exec.error_detail = str(exc)
         action_exec.completed_at = datetime.now(timezone.utc)
+        _add_action_audit(
+            db,
+            action_exec,
+            step_name="execute",
+            actor=request.persona.value,
+            event_type="execution_failed",
+            outcome="failed",
+            detail={"error": str(exc)},
+        )
         await db.commit()
         raise HTTPException(status_code=500, detail="Action execution failed.")
 
